@@ -1043,24 +1043,36 @@ class Pool:
     async def duplicate_result(self, block_hash, resent):
         """submitblock said "duplicate": the node already has this block. Whether it is in the node's chain decides
         what that means: Bitcoin Core also says "duplicate" the second time a block is sent that it stored but did
-        not make its tip (the first time it said "inconclusive")."""
-        try:
-            blk = await self.call("getblock", block_hash, 1, timeout=10)
+        not make its tip (the first time it said "inconclusive").
+        Asks until the node answers (it has just answered submitblock, so that is at once unless it restarts right
+        now): a block is never recorded as accepted on a guess. If the pool stops first, the block stays pending and
+        the next start sends it again."""
+        delay = SUBMIT_RETRY_S
+        while True:
+            try:
+                blk = await self.call("getblock", block_hash, 1, timeout=10)
+            except Exception as e:
+                if isinstance(e, RPCError) and node_verdict(e):
+                    log.critical("submitblock %s: the node already has it, but won't show it (%s): recorded as duplicate",
+                                 block_hash, e)
+                    return "duplicate"
+                if self.stopping and time.time() >= self.stop_deadline:
+                    return "error: the node already has it; whether it is in its chain wasn't known before the pool stopped"
+                log.critical("submitblock %s: the node already has it; asking whether it is in its chain failed: %s; "
+                             "asking again", block_hash, e)
+                await self._pause(SUBMIT_RETRY_S if self.stopping else delay)
+                delay = min(SUBMIT_RETRY_MAX_S, delay * 2)
+                continue
             conf = blk.get("confirmations") if isinstance(blk, dict) else None
-        except Exception:
-            conf = None
-        if isinstance(conf, int) and not isinstance(conf, bool) and conf >= 1:
-            log.critical("submitblock %s: the node already had it%s, and it is in the node's chain", block_hash,
-                         " from an earlier try" if resent else "")
-            return None
-        if isinstance(conf, int) and not isinstance(conf, bool) and conf < 0:
-            return "inconclusive"
-        if resent:
-            # the node can't be asked: an earlier try that failed on our side reached it after all, and "duplicate"
-            # means it found the block valid ("duplicate-invalid" says otherwise)
-            log.critical("submitblock %s: the node already had it from an earlier try", block_hash)
-            return None
-        return "duplicate"
+            if isinstance(conf, int) and not isinstance(conf, bool) and conf >= 1:
+                log.critical("submitblock %s: the node already had it%s, and it is in the node's chain", block_hash,
+                             " from an earlier try" if resent else "")
+                return None
+            if isinstance(conf, int) and not isinstance(conf, bool) and conf < 0:
+                return "inconclusive"
+            log.critical("submitblock %s: getblock answered with no confirmation count, so it is not recorded as "
+                         "accepted", block_hash)
+            return "duplicate"
 
     async def _pause(self, seconds):
         """Wait, but not past the stop deadline once the pool is stopping."""

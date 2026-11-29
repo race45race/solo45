@@ -913,6 +913,8 @@ async def release_0137_tests():
         calls.append(method)
         if len(calls) < 2:
             raise TimeoutError("timed out")
+        if method == "getblock":
+            return {"hash": params[0], "confirmations": 1}  # ... and the block is in the node's chain
         return "duplicate"
     pool.rpc.call = late
     await pool.found_block(miner, job, b"\x00" * 80, b"", 1e15)
@@ -1064,6 +1066,44 @@ async def release_0137_tests():
     check("a block that lost the race stays 'inconclusive', never 'accepted'; a 'duplicate' is checked against the node's chain",
           lost and late_lost and late_won and pool_i.pending_found_blocks() == [],
           "(lost %s, late lost %s, late won %s, pending %d)" % (lost, late_lost, late_won, len(pool_i.pending_found_blocks())))
+
+    # v0.1.82: when asking whether a "duplicate" block is in the chain fails, ask again; never guess "accepted"
+    pool_g = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-getblock-"))
+    pool_g.update_template = no_template
+    asked.clear()
+
+    def flaky_getblock(method, *params, timeout=15):
+        asked.append(method)
+        if method == "submitblock":
+            if asked.count("submitblock") == 1:
+                raise TimeoutError("timed out")  # reached the node anyway
+            return "duplicate"
+        if method == "getblock":
+            if asked.count("getblock") < 3:
+                raise ConnectionRefusedError("node restarting")
+            return {"hash": params[0], "confirmations": -1}  # it lost the race
+        raise AssertionError(method)
+    pool_g.rpc.call = flaky_getblock
+    await pool_g.found_block(miner, job, b"\x66" * 80, b"", 1e15)
+    asked_again = asked.count("getblock") == 3 and pool_g.state["blocks"][-1]["result"] == "inconclusive"
+    # the pool stops while the node still can't be asked: no verdict is written down, the block stays pending
+    pool_h = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-getblock-stop-"))
+    pool_h.update_template = no_template
+    asked.clear()
+
+    def no_getblock(method, *params, timeout=15):
+        asked.append(method)
+        if method == "submitblock":
+            return "duplicate"
+        raise ConnectionRefusedError("node restarting")
+    pool_h.rpc.call = no_getblock
+    pool_h.stopping = True  # deadline long past
+    await pool_h.found_block(miner, job, b"\x67" * 80, b"", 1e15)
+    unknown = pool_h.state["blocks"][-1]["result"]
+    check("a 'duplicate' whose chain status can't be asked yet is asked again, never guessed as accepted; "
+          "stopping leaves it pending for the next start",
+          asked_again and str(unknown).startswith("error:") and len(pool_h.pending_found_blocks()) == 1,
+          "(asked again %s, while stopping %r)" % (asked_again, unknown))
 
     # a busy node answers HTTP 503 with no JSON (work queue full): not its verdict, so the block is sent again
     pool_b = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-busy-"))
