@@ -7,14 +7,13 @@ services:
       APP_PORT: 8099
 
   pool:
-    image: ghcr.io/race45race/solo45-core:v0.0.33@sha256:63d1dd643ac61392e39c3e3b9523ece0624b118496564ec6aa11335cd8fe35e1
+    image: ghcr.io/race45race/solo45-core:v0.0.34@sha256:a995fbf9f70e399e733448f2866fc1eb717694aadca03b6320fda0102667067d
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 30s  # the pool finishes sending a found block to the node before it stops
     command: ["serve"]
     ports:
       - "3346:3346"  # stratum for miners (keep it on your home network: don't forward it to the internet)
-      - "34255:34255"  # Stratum V2 (encrypted) for SV2 miners and the Translator Proxy
     volumes:
       - ${APP_DATA_DIR}/data:/data
       - ${APP_BITCOIN_DATA_DIR}:/bitcoin:ro  # read-only: only for the node's IPC socket (its IPC Mining Interface)
@@ -25,7 +24,6 @@ services:
       SOLO45_STRATUM_PORT: "3346"
       SOLO45_API_PORT: "3386"
       SOLO45_WEB_PORT: "8346"  # the status page, only through the Umbrel login
-      SOLO45_SV2_PORT: "34255"  # Stratum V2; its authority key is made on first start (data/sv2-authority.json)
       SOLO45_API_TOKEN: ${APP_SOLO45_CORE_API_TOKEN}
       BITCOIN_ZMQ_HASHBLOCK: tcp://${APP_BITCOIN_NODE_IP}:${APP_BITCOIN_ZMQ_HASHBLOCK_PORT}  # new blocks the moment the node has them
       BITCOIN_RPC_URL: http://${APP_BITCOIN_NODE_IP}:${APP_BITCOIN_RPC_PORT}/
@@ -35,8 +33,8 @@ services:
       default:
         ipv4_address: ${APP_SOLO45_CORE_IP}
 
-  dashboard:  # the full Solo45 dashboard (same program as the Solo45 app's), named Solo45 SV2, reading only this pool
-    image: ghcr.io/race45race/solo45:v0.1.78@sha256:1a446426559eea5fc64cb4a9e2a606dedcef7213fbafcce3d562242a8d8c3768
+  dashboard:  # the full Solo45 dashboard (same program as the Solo45 app's), named Solo45 Core, reading only this pool
+    image: ghcr.io/race45race/solo45:v0.1.81@sha256:b39e9f1a5411392d99d4eef44b8c04edcf4b67f4fa855d5728e45aa3dcbdc8ff
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 30s
@@ -46,13 +44,12 @@ services:
     volumes:
       - ${APP_DATA_DIR}/data:/data/pool  # the pool's data: its log (read) and the dashboard's own folder dash/
     environment:
-      SOLO45_APP_NAME: "Solo45 SV2"
+      SOLO45_APP_NAME: "Solo45 Core"
       SOLO45_DASH_DATA: /data/pool/dash
       SOLO45_POOL_LOG: /data/pool/pool.log
       SOLO45_API_BASE: http://solo45-core_pool_1:3386
       SOLO45_API_TOKEN: ${APP_SOLO45_CORE_API_TOKEN}
       SOLO45_STRATUM_PORT: "3346"  # Stratum V1 miners on this pool
-      SOLO45_OWN_PORTS: "34255"  # its Stratum V2 port counts as this pool too
       SOLO45_PROXY_HOST: solo45-core_app_proxy_1  # changes and live data only through the Umbrel login
       BITCOIN_ZMQ_HASHBLOCK: tcp://${APP_BITCOIN_NODE_IP}:${APP_BITCOIN_ZMQ_HASHBLOCK_PORT}
       BITCOIN_RPC_URL: http://${APP_BITCOIN_NODE_IP}:${APP_BITCOIN_RPC_PORT}/

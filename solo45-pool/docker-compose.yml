@@ -7,7 +7,7 @@ services:
       APP_PORT: 8099
 
   pool:
-    image: ghcr.io/race45race/solo45:v0.1.80@sha256:e6416797b2bd1fcf767a1a47d10be739756d06b2c0cfcd5d3f1b78069fe400d7
+    image: ghcr.io/race45race/solo45:v0.1.81@sha256:b39e9f1a5411392d99d4eef44b8c04edcf4b67f4fa855d5728e45aa3dcbdc8ff
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 30s  # the pool finishes sending a found block to the node before it stops
@@ -28,7 +28,7 @@ services:
         ipv4_address: ${APP_SOLO45_POOL_IP}
 
   dashboard:
-    image: ghcr.io/race45race/solo45:v0.1.80@sha256:e6416797b2bd1fcf767a1a47d10be739756d06b2c0cfcd5d3f1b78069fe400d7
+    image: ghcr.io/race45race/solo45:v0.1.81@sha256:b39e9f1a5411392d99d4eef44b8c04edcf4b67f4fa855d5728e45aa3dcbdc8ff
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 30s
