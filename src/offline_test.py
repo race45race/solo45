@@ -698,12 +698,14 @@ check("miners on the app's stratum port count as Solo45", server.pool_name("192.
       and server.pool_name("stratum+tcp://192.168.1.5", "3333") == "Solo45" and server.pool_name("10.0.0.2", 23334) == "Datum"
       and server.pool_name("solo.ckpool.org", 3337) == "solo.ckpool.org")
 _app, _extra = server.APP_NAME, server.EXTRA_OWN_PORTS
-server.APP_NAME, server.EXTRA_OWN_PORTS = "Solo45 SV2", {"34255"}
-check("an app's extra own ports and Stratum V2 pool URLs count as its own pool (Solo45 SV2 app)",
-      server.pool_name("stratum2+tcp://192.168.1.5", "34255/9c5ub6ffW9SohYWckKYdi4s4X2RqJjoxyCggv3rLbRnARi2JNP9") == "Solo45 SV2"
-      and server.pool_name("192.168.1.5", server.STRATUM_PORT) == "Solo45 SV2"
+server.APP_NAME, server.EXTRA_OWN_PORTS = "Solo45 Core", {"3999"}
+check("an app's extra own ports count as its own pool, other schemes parse too (Solo45 Core app)",
+      server.pool_name("stratum+tcp://192.168.1.5", "3999") == "Solo45 Core"
+      and server.pool_name("192.168.1.5", server.STRATUM_PORT) == "Solo45 Core"
       and server.pool_name("stratum2+tcp://pool.example.com", "3336/9anr") == "pool.example.com"
-      and server.named_page(b'Solo45 a .Solo45 Solo45x "__OWN_POOL__"') == b'Solo45 SV2 a .Solo45 Solo45x "Solo45 SV2"')
+      and server.named_page(b'Solo45 a .Solo45 Solo45x "__OWN_POOL__"') == b'Solo45 Core a .Solo45 Solo45x "Solo45 Core"')
+check("the Rust pool's port is named Solo45 Core in the Solo45 app", server.pool_name("192.168.1.5", "3346") == "Solo45 Core"
+      or "3346" not in server.CFG["pools"])
 server.APP_NAME, server.EXTRA_OWN_PORTS = _app, _extra
 check("the Solo45 app's own pages keep their text", server.named_page(b'Solo45 "__OWN_POOL__"') == b'Solo45 "Solo45"')
 check("only 172.16-31 counts as a private pool address",
@@ -1553,11 +1555,14 @@ _pb = [_post("/api/dash/miner", b"[1, 2]"), _post("/api/dash/miner", b'"x"'), _p
        _post("/api/restore", b"{" + b" " * 30000 + b"}"), _post("/api/dash/miner", b'{"a": 1}')]
 check("dashboard POST: non-object JSON 400, too large 413 (connection closed), restore allows more, a good body goes on",
       [c for c, _ in _pb] == [400, 400, 400, 413, 413, 403, 403] and _pb[3][1] and not _pb[0][1], str(_pb))
-# v0.1.77: the Stratum V2 card shows Solo45 SV2's template source (pool.ipc), why it used getblocktemplate, skips
+# v0.1.77: Solo45 Core's template source (pool.ipc), why it used getblocktemplate, skips; v0.1.81: its own card (the
+# Stratum V2 card it lived in is gone)
 _ih = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html"), encoding="utf-8").read()
-check("SV2 card: template source line (IPC / getblocktemplate, fallback reason, skipped templates)",
-      'id="sv2Ipc"' in _ih and "function ipcLine(ipc)" in _ih and "ipc.last_skip" in _ih and "fb.reason" in _ih
+check("block templates card: template source line (IPC / getblocktemplate, fallback reason, skipped templates)",
+      'id="tplIpc"' in _ih and "function ipcLine(ipc)" in _ih and "ipc.last_skip" in _ih and "fb.reason" in _ih
       and _ih.count("esc(ipc.error)") == 1)
+check("no Stratum V2 card or links left on the dashboard",
+      "sv2Card" not in _ih and "sv2Key" not in _ih and "stratum2+tcp" not in _ih and "authority" not in _ih.lower())
 
 
 # v0.1.80: a failed update after a long-poll answer must not end the long-poll for good (nothing restarts that task)

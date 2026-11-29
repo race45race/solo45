@@ -551,15 +551,8 @@ body.privacy .sensitive { filter: blur(6px); }
     <div class="ai-foot" id="soloNote"></div>
   </section>
 
-  <section class="card" id="sv2Card" hidden style="margin-bottom:12px">
-      <h2 style="margin:0 0 6px">Stratum V2 <span class="muted">an encrypted mining port; miners check this pool's key</span></h2>
-      <div class="ai-foot" style="margin:0 0 6px">Port <b class="num" id="sv2Port">-</b> · authority key (miners and proxies pin it):</div>
-      <div class="num" id="sv2Key" style="word-break:break-all;font-size:13px">-</div>
-      <div class="ai-foot" style="margin:6px 0 0">Braiins OS pool URL:</div>
-      <div class="num" id="sv2Url" style="word-break:break-all;font-size:13px">-</div>
-      <div class="ai-foot" style="margin:6px 0 0">Bitaxes (AxeOS 2.15+): Stratum V2 pool, this Umbrel's IP, the port above and the key.
-        Stratum V1 miners use port <b class="num" id="sv2V1">-</b>.</div>
-      <div class="ai-foot" id="sv2Ipc" hidden style="margin:8px 0 0;line-height:1.7"></div>
+  <section class="card" id="tplCard" hidden style="margin-bottom:12px">
+      <div class="ai-foot" id="tplIpc" style="margin:0;line-height:1.7"></div>
     </section>
 
   <section class="card" id="policyCard" style="margin-bottom:12px">
@@ -740,7 +733,7 @@ function fmtDiff(d) {
   for (const [s, v] of u) if (d >= v) return (d / v).toFixed(d / v >= 100 ? 0 : d / v >= 10 ? 1 : 2) + " " + s;
   return Math.round(d).toString();
 }
-// Where Solo45 SV2's block templates come from: the node's IPC mining interface (a new block's full work in
+// Where Solo45 Core's block templates come from: the node's IPC mining interface (a new block's full work in
 // milliseconds) or getblocktemplate; with pool 0.0.31+ also why it last used getblocktemplate and what it skipped.
 let ipcHtml = "";
 function ipcLine(ipc) {
@@ -799,7 +792,9 @@ function poolColor(name) {
   const cs = getComputedStyle(document.documentElement);
   if (/datum/i.test(name)) return cs.getPropertyValue("--datum").trim();
   if (/brrr/i.test(name)) return cs.getPropertyValue("--gobrrr").trim();
-  if (name === OWN || (/solo45/i.test(name) && !/sv2/i.test(name) === !/sv2/i.test(OWN))) return cs.getPropertyValue("--solo45").trim();
+  // the Rust pool app is "Solo45 Core" (it was "Solo45 SV2"): the same app's names share its colour
+  const rust = n => /core|sv2/i.test(n);
+  if (name === OWN || (/solo45/i.test(name) && rust(name) === rust(OWN))) return cs.getPropertyValue("--solo45").trim();
   if (/solo45/i.test(name)) return "#3fbf74";  // the other Solo45 app
   if (!poolColors.has(name)) poolColors.set(name, OTHER_COLORS[poolColors.size % OTHER_COLORS.length]);
   return poolColors.get(name);
@@ -837,20 +832,11 @@ function render(s) {
     $("kwhCur").value = cur();
   }
   renderExtraMiners();
-  const sv2 = (s.solo45 || {}).sv2;  // Stratum V2 (the Solo45 SV2 app)
-  $("sv2Card").hidden = !(sv2 && sv2.port);
-  if (sv2 && sv2.port) {
-    $("sv2Port").textContent = sv2.port;
-    $("sv2Key").textContent = sv2.authority_pubkey || "-";
-    const host = /^\d{1,3}(\.\d{1,3}){3}$/.test(location.hostname) && location.hostname !== "127.0.0.1" ? location.hostname : "<your Umbrel's IP>";
-    $("sv2Url").textContent = `stratum2+tcp://${host}:${sv2.port}/${sv2.authority_pubkey || ""}`;
-    $("sv2V1").textContent = (s.solo45 || {}).stratum_port || "-";
-  }
-  const ipc = (s.solo45 || {}).ipc;  // Solo45 SV2's block templates: the node's IPC mining interface or getblocktemplate
-  $("sv2Ipc").hidden = !ipc;
+  const ipc = (s.solo45 || {}).ipc;  // Solo45 Core's block templates: the node's IPC mining interface or getblocktemplate
+  $("tplCard").hidden = !ipc;
   if (ipc) {
     const h = ipcLine(ipc);
-    if (h !== ipcHtml) { ipcHtml = h; $("sv2Ipc").innerHTML = `<span>${h}</span>`; }  // one flex item: wraps as text
+    if (h !== ipcHtml) { ipcHtml = h; $("tplIpc").innerHTML = `<span>${h}</span>`; }  // one flex item: wraps as text
   }
   // the odds of a block for Solo45: only its own miners count (miners on other pools win for those pools)
   const multi = pools.length > 1 && T.by_pool[OWN] != null;

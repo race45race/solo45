@@ -65,7 +65,7 @@ CFG = {
     "avalon_fan": {},     # Avalon IP -> fixed fan % set on the dashboard
     "avalon_target": {},  # Avalon IP -> chip temperature (°C) the dashboard holds by adjusting the fan
     "pools": {"23334": "Datum", "21420": "Go Brrr", "21422": "Go Brrr (high diff)", "3333": "Solo45",
-              "3346": "Solo45 SV2", "34255": "Solo45 SV2"},
+              "3346": "Solo45 Core"},
     "poll_seconds": 5,
     "solo45_api": SOLO45 + "/api",
     "solo45_settings_api": SOLO45 + "/api/worker",
@@ -557,8 +557,8 @@ def as_num(v):
 
 
 STRATUM_PORT = os.environ.get("SOLO45_STRATUM_PORT") or "3333"  # the port miners use for Solo45 (the app sets it)
-# The name of this dashboard's own pool, shown everywhere ("Solo45", or "Solo45 SV2" inside the Solo45 SV2 app), and
-# any extra ports that also count as it (e.g. its Stratum V2 port).
+# The name of this dashboard's own pool, shown everywhere ("Solo45", or "Solo45 Core" inside the Solo45 Core app), and
+# any extra ports that also count as it (SOLO45_OWN_PORTS).
 APP_NAME = (os.environ.get("SOLO45_APP_NAME") or "Solo45").strip()[:40] or "Solo45"
 EXTRA_OWN_PORTS = {x.strip() for x in (os.environ.get("SOLO45_OWN_PORTS") or "").split(",") if x.strip()}
 
@@ -567,7 +567,7 @@ PRIVATE_172 = re.compile(r"172\.(1[6-9]|2[0-9]|3[01])\.")  # only 172.16-31 is p
 
 
 def pool_name(host, port):
-    # any scheme (stratum+tcp://, stratum2+tcp://, ...); a port written into the host; a Stratum V2 key after a slash
+    # any scheme (stratum+tcp://, stratum2+tcp://, ...); a port written into the host; anything after a slash
     host = re.sub(r"^[a-z0-9+.-]*://", "", (host or "").strip(), flags=re.I).split("/")[0]
     if ":" in host and not port:
         host, port = host.rsplit(":", 1)
