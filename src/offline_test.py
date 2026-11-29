@@ -914,7 +914,7 @@ async def release_0137_tests():
         return "duplicate"
     pool.rpc.call = late
     await pool.found_block(miner, job, b"\x00" * 80, b"", 1e15)
-    dup_ok = len(calls) == 2 and pool.state["blocks"][-1]["result"] is None
+    dup_ok = calls.count("submitblock") == 2 and pool.state["blocks"][-1]["result"] is None  # + a getblock to ask
     pool.rpc.call = lambda method, *params, timeout=15: "duplicate"  # first try: the node's answer stands
     await pool.found_block(miner, job, b"\x00" * 80, b"", 1e15)
     dup_first = pool.state["blocks"][-1]["result"] == "duplicate"
@@ -1028,6 +1028,111 @@ async def release_0137_tests():
     check("a restart sends only saved blocks the node never accepted, once",
           sent == ["cc", "bb"] and again == [] and {b["hash"]: b["result"] for b in pool_p.state["blocks"]} == {"cc" * 32: None, "bb" * 32: None},
           "(sent %s, again %s)" % (sent, again))
+
+    # "inconclusive": the node stored the block, but another block at this height is its tip (it lost the race).
+    # Sending it again only gets "duplicate" (Bitcoin Core 32.1 on regtest), which must not turn it into "accepted"
+    pool_i = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-inconclusive-"))
+    pool_i.update_template = no_template
+    asked = []
+
+    def node(first, confirmations):
+        def call(method, *params, timeout=15):
+            asked.append(method)
+            if method == "submitblock":
+                if asked.count("submitblock") == 1:
+                    if isinstance(first, Exception):
+                        raise first
+                    return first
+                return "duplicate"
+            if method == "getblock":
+                return {"hash": params[0], "confirmations": confirmations}
+            raise AssertionError(method)
+        return call
+    pool_i.rpc.call = node("inconclusive", -1)
+    await pool_i.found_block(miner, job, b"\x33" * 80, b"", 1e15)
+    lost = asked == ["submitblock"] and pool_i.state["blocks"][-1]["result"] == "inconclusive"
+    asked.clear()
+    pool_i.rpc.call = node(TimeoutError("timed out"), -1)  # the try that timed out reached the node; the block lost
+    await pool_i.found_block(miner, job, b"\x44" * 80, b"", 1e15)
+    late_lost = asked == ["submitblock", "submitblock", "getblock"] and pool_i.state["blocks"][-1]["result"] == "inconclusive"
+    asked.clear()
+    pool_i.rpc.call = node(TimeoutError("timed out"), 1)  # same, and the block is in the node's chain
+    await pool_i.found_block(miner, job, b"\x55" * 80, b"", 1e15)
+    late_won = pool_i.state["blocks"][-1]["result"] is None
+    check("a block that lost the race stays 'inconclusive', never 'accepted'; a 'duplicate' is checked against the node's chain",
+          lost and late_lost and late_won and pool_i.pending_found_blocks() == [],
+          "(lost %s, late lost %s, late won %s, pending %d)" % (lost, late_lost, late_won, len(pool_i.pending_found_blocks())))
+
+    # a busy node answers HTTP 503 with no JSON (work queue full): not its verdict, so the block is sent again
+    pool_b = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-busy-"))
+    pool_b.update_template = no_template
+    asked.clear()
+
+    def busy(method, *params, timeout=15):
+        asked.append(method)
+        if len(asked) < 3:
+            raise P.RPCError("HTTP 503")
+        return None
+    pool_b.rpc.call = busy
+    await pool_b.found_block(miner, job, b"\x66" * 80, b"", 1e15)
+    busy_ok = asked == ["submitblock"] * 3 and pool_b.state["blocks"][-1]["result"] is None
+    asked.clear()
+
+    def decode(method, *params, timeout=15):
+        asked.append(method)
+        raise P.RPCError({"code": -22, "message": "Block decode failed"})
+    pool_b.rpc.call = decode
+    await pool_b.found_block(miner, job, b"\x77" * 80, b"", 1e15)
+    verdict_b = pool_b.state["blocks"][-1]["result"]
+    decode_ok = asked == ["submitblock"] and verdict_b == "node error -22: Block decode failed"
+    check("a busy node (HTTP 503, no JSON) gets the block again; the node's own error is final and not resent at the next start",
+          busy_ok and decode_ok and pool_b.pending_found_blocks() == [], "(busy %s, %r)" % (busy_ok, verdict_b))
+
+    # a block found while the pool is stopping is still sent; one still retrying gets until the stop deadline
+    async def stop_after(p, seconds):
+        await asyncio.sleep(seconds)
+        await p.stop()
+    pool_t = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-stopping-"))
+    pool_t.update_template = no_template
+    asked.clear()
+    pool_t.rpc.call = lambda method, *params, timeout=15: asked.append(method)  # None: accepted
+    pool_t.stopping = True  # its deadline (0) is long past
+    await pool_t.found_block(miner, job, b"\x88" * 80, b"", 1e15)
+    found_stopping = asked == ["submitblock"] and pool_t.state["blocks"][-1]["result"] is None
+    P.SUBMIT_RETRY_S, P.STOP_SUBMIT_S = 0.05, 2.0
+    pool_u = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-stopretry-"))
+    pool_u.update_template = no_template
+    asked.clear()
+
+    def back_soon(method, *params, timeout=15):
+        asked.append(method)
+        if len(asked) < 4:
+            raise ConnectionRefusedError("node restarting")
+        return None
+    pool_u.rpc.call = back_soon
+    stopping = asyncio.get_running_loop().create_task(stop_after(pool_u, 0.02))
+    await pool_u.found_block(miner, job, b"\x99" * 80, b"", 1e15)
+    await stopping
+    kept_going = len(asked) == 4 and pool_u.state["blocks"][-1]["result"] is None
+    P.STOP_SUBMIT_S = 0.3
+    pool_v = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-stopdown-"))
+    pool_v.update_template = no_template
+    asked.clear()
+
+    def down(method, *params, timeout=15):
+        asked.append(method)
+        raise ConnectionRefusedError("node down")
+    pool_v.rpc.call = down
+    t0 = time.time()
+    stopping = asyncio.get_running_loop().create_task(stop_after(pool_v, 0.02))
+    await pool_v.found_block(miner, job, b"\xaa" * 80, b"", 1e15)
+    await stopping
+    took = time.time() - t0
+    P.SUBMIT_RETRY_S, P.STOP_SUBMIT_S = 0.01, 20.0
+    gave_up = len(asked) >= 3 and 0.25 <= took < 2 and len(pool_v.pending_found_blocks()) == 1
+    check("a block found while stopping is still sent; a retry keeps going until the stop deadline, then waits for the next start",
+          found_stopping and kept_going and gave_up,
+          "(found while stopping %s, node back in time %s, gave up after %.2f s and %d tries)" % (found_stopping, kept_going, took, len(asked)))
     await asyncio.sleep(0.05)
 
 

@@ -139,11 +139,18 @@ class RPCError(Exception):
 SUBMIT_RETRY_S = 2.0  # first wait between tries while the node is down or still starting
 SUBMIT_RETRY_MAX_S = 15.0  # the wait grows up to this, so a long restart isn't a tight loop
 STALE_CHECK_AFTER_S = 30.0  # after this long, stop if the chain has moved past the block
+STOP_SUBMIT_S = 20.0  # once the pool is stopping, a block still retrying gets this long (stop() waits up to 25 s)
 
 
 def node_warming_up(e):
     """RPC error -28: the node is up but still starting (loading the block index, verifying blocks)."""
     return rpc_code(e) == -28
+
+
+def node_verdict(e):
+    """An RPC error that is the node's own answer about the block: sending it again won't change it. Not one:
+    -28 (still starting) or an HTTP error without a JSON reply (503 when the node's work queue is full)."""
+    return rpc_code(e) is not None and not node_warming_up(e)
 
 
 def rpc_code(e):
@@ -152,8 +159,9 @@ def rpc_code(e):
 
 
 def block_result_pending(result):
-    """The block still needs submitblock. Accepted, duplicate, stale, and a real rejection are final."""
-    return result in ("sending", "inconclusive") or (isinstance(result, str) and result.startswith("error:"))
+    """The block still needs submitblock: saved but not sent yet, or the node couldn't be reached. Accepted,
+    duplicate, inconclusive (the node has it), stale, and the node's own rejection are final."""
+    return result == "sending" or (isinstance(result, str) and result.startswith("error:"))
 
 
 class RPC:
@@ -620,6 +628,7 @@ class Pool:
         self.conn_warned = {}  # ip -> when we last logged refusing it
         self.submitting = 0  # found blocks on their way to the node
         self.stopping = False
+        self.stop_deadline = 0.0  # set by stop(): a found block still retrying gets until then
         self.servers = []
         self.state_path = os.path.join(data_dir, "state.json")
         new_install = not os.path.exists(self.state_path)
@@ -978,46 +987,44 @@ class Pool:
         if not self.stopping:
             asyncio.get_running_loop().create_task(self.update_template(clean=True))
 
-    async def submit_found_block(self, block_hex, block_hash, height):
-        """Send one saved block until the node accepts it, rejects it, or the chain has moved past it.
-        A node that is down or still starting does not end this. Stopping the pool does: the block stays
-        on disk and the next start sends it again."""
+    async def submit_found_block(self, block_hex, block_hash, height, maybe_sent=False):
+        """Send one saved block until the node gives its answer about it or the chain has moved past it.
+        A node that is down, busy or still starting does not end this. Stopping the pool ends it at the stop
+        deadline, after at least one try: the block stays on disk and the next start sends it again.
+        maybe_sent: an earlier run may already have reached the node with this block."""
         loop = asyncio.get_running_loop()
-        started, delay, attempt, resent = time.time(), SUBMIT_RETRY_S, 0, False
+        started, delay, attempt, resent = time.time(), SUBMIT_RETRY_S, 0, maybe_sent
         result = "sending"
         self.submitting += 1  # a stop signal waits for this (see stop())
         try:
-            while not self.stopping:
+            while True:
                 attempt += 1
                 try:
                     result = await loop.run_in_executor(
                         self.submit_executor, lambda block=block_hex: self.rpc.call("submitblock", block, timeout=60))
                 except Exception as e:
-                    result = "error: %s" % e
-                    if isinstance(e, RPCError) and not node_warming_up(e):
+                    if isinstance(e, RPCError) and node_verdict(e):
+                        err = e.args[0]
+                        result = "node error %s: %s" % (err.get("code"), err.get("message"))
                         break  # the node's own answer: sending the same block again won't change it
-                    resent = True
+                    # the node couldn't be reached, didn't answer in time, is busy or still starting: send it again
+                    result = "error: %s" % e
+                    resent = True  # a try that timed out on our side may have reached the node anyway
                 else:
-                    if result is None:
-                        break
-                    if result == "duplicate" and resent:
-                        # a try that timed out on our side reached the node after all: "duplicate" means the node
-                        # already has this block and found it valid ("duplicate-invalid" says otherwise)
-                        log.critical("submitblock %s: the node already had it from an earlier try", block_hash)
-                        result = None
-                        break
-                    if result != "inconclusive":
-                        break  # accepted-as-duplicate on the first try, or a real rejection
-                    resent = True
-                if self.stopping:
+                    if result == "duplicate":
+                        result = await self.duplicate_result(block_hash, resent)
+                    # the node's answer, final: accepted (None), a rejection, or "inconclusive" (the node stored the
+                    # block, but another block at this height is its tip; sending it again only gets "duplicate")
                     break
+                if self.stopping and time.time() >= self.stop_deadline:
+                    break  # the block stays on disk as unsent: the next start sends it
                 if time.time() - started >= STALE_CHECK_AFTER_S:
                     counts = await self.block_still_counts(height, block_hash)
                     if counts is False:
                         result = "stale"
                         break
                 log.critical("submitblock %s, try %d failed: %s; trying again", block_hash, attempt, result)
-                await self._pause(delay)
+                await self._pause(SUBMIT_RETRY_S if self.stopping else delay)
                 delay = min(SUBMIT_RETRY_MAX_S, delay * 2)
         finally:
             self.submitting -= 1
@@ -1025,18 +1032,41 @@ class Pool:
             note = "accepted by the node"
         elif result == "stale":
             note = "stale, the chain moved on without it"
+        elif result == "inconclusive":
+            note = "the node has it, but another block at this height is its tip (lost the race, unless the next block builds on it)"
         else:
             note = "the node said %r" % (result,)
         log.critical("submitblock %s: %s", block_hash, note)
         return result
 
+    async def duplicate_result(self, block_hash, resent):
+        """submitblock said "duplicate": the node already has this block. Whether it is in the node's chain decides
+        what that means: Bitcoin Core also says "duplicate" the second time a block is sent that it stored but did
+        not make its tip (the first time it said "inconclusive")."""
+        try:
+            blk = await self.call("getblock", block_hash, 1, timeout=10)
+            conf = blk.get("confirmations") if isinstance(blk, dict) else None
+        except Exception:
+            conf = None
+        if isinstance(conf, int) and not isinstance(conf, bool) and conf >= 1:
+            log.critical("submitblock %s: the node already had it%s, and it is in the node's chain", block_hash,
+                         " from an earlier try" if resent else "")
+            return None
+        if isinstance(conf, int) and not isinstance(conf, bool) and conf < 0:
+            return "inconclusive"
+        if resent:
+            # the node can't be asked: an earlier try that failed on our side reached it after all, and "duplicate"
+            # means it found the block valid ("duplicate-invalid" says otherwise)
+            log.critical("submitblock %s: the node already had it from an earlier try", block_hash)
+            return None
+        return "duplicate"
+
     async def _pause(self, seconds):
-        """Wait, but wake within a moment when the pool is stopping."""
+        """Wait, but not past the stop deadline once the pool is stopping."""
         end = time.time() + seconds
         while True:
-            if self.stopping:
-                return
-            left = end - time.time()
+            limit = min(end, self.stop_deadline) if self.stopping else end
+            left = limit - time.time()
             if left <= 0:
                 return
             await asyncio.sleep(min(0.2, left))
@@ -1102,7 +1132,7 @@ class Pool:
             block_hash = entry["hash"]
             log.critical("resubmitting saved block %s (height %s)", block_hash, entry.get("height"))
             try:
-                result = await self.submit_found_block(entry["hex"], block_hash, entry.get("height"))
+                result = await self.submit_found_block(entry["hex"], block_hash, entry.get("height"), maybe_sent=True)
             except Exception:
                 log.exception("resubmitting saved block %s", block_hash)
                 continue
@@ -1707,7 +1737,8 @@ class Pool:
         """Docker's stop signal (an app update or restart): let a block that's on its way to the node get there,
         keep the state, then exit, instead of being killed at the end of the grace period."""
         log.info("stopping")
-        self.stopping = True  # a block still retrying stops waiting and stays on disk for the next start
+        self.stop_deadline = time.time() + STOP_SUBMIT_S
+        self.stopping = True  # a block still retrying gets until the deadline, then stays on disk for the next start
         for server in self.servers:
             server.close()
         for _ in range(250):  # up to 25 s, inside the app's 30 s grace period
