@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-core
 category: bitcoin
 name: Solo45 Core
-version: "0.0.40"
+version: "0.0.41"
 tagline: A fast solo mining pool in Rust (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-core/main/docs/icon.svg
 description: >-
@@ -27,7 +27,7 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  Blocks are now built the BIP-54 way (Consensus Cleanup): each coinbase is locked to its block's height, as Bitcoin Core and CKPool do; Bitaxes show it as BIP-54. Also: a share that solves a block is never refused as low difficulty, miners no longer restart twice after your own block, and work after a new block over IPC is a few milliseconds quicker. Your settings and miners carry over.
+  Ready for BIP-54 (Consensus Cleanup): Solo45 Core now asks your node for work the way a node with BIP-54 turned on requires, so it keeps working when a future Bitcoin Core activates it (Bitcoin Core 32.1 does not enforce BIP-54 and simply ignores this). Your blocks already use the BIP-54 coinbase. Also: no quick empty job for the last block of each 2016-block period (BIP-54's time rule), and after a new block the miners get the next block's work only once (no extra restart after your own block or a late block signal). Your settings and miners carry over.
 
 developer: race45race
 website: https://github.com/race45race/solo45-core
