@@ -37,7 +37,10 @@ repo: https://github.com/race45race/solo45-core
 support: https://github.com/race45race/solo45-core/issues
 
 port: 4546
-gallery: []
+gallery:
+  - https://raw.githubusercontent.com/race45race/solo45-core/main/docs/gallery/4-dashboard-home.png
+  - https://raw.githubusercontent.com/race45race/solo45-core/main/docs/gallery/5-dashboard-details.png
+  - https://raw.githubusercontent.com/race45race/solo45-core/main/docs/gallery/6-dashboard-settings.png
 path: ""
 
 defaultUsername: ""
