@@ -1796,3 +1796,8 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+    # Stopped, with the state and any found block saved. The long-poll thread may still be waiting inside
+    # getblocktemplate (up to 15 minutes), and Python waits for every worker thread before it exits, so Docker
+    # would kill the pool only at the end of its grace period: ~30 s more downtime on every restart. Leave now.
+    logging.shutdown()
+    os._exit(0)
