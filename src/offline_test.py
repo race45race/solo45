@@ -1558,6 +1558,45 @@ _ih = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html"
 check("SV2 card: template source line (IPC / getblocktemplate, fallback reason, skipped templates)",
       'id="sv2Ipc"' in _ih and "function ipcLine(ipc)" in _ih and "ipc.last_skip" in _ih and "fb.reason" in _ih
       and _ih.count("esc(ipc.error)") == 1)
+
+
+# v0.1.80: a failed update after a long-poll answer must not end the long-poll for good (nothing restarts that task)
+async def longpoll_tests():
+    pool = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-longpoll-"))
+    answers = [{"previousblockhash": "aa" * 32, "longpollid": "1"}, {"previousblockhash": "bb" * 32, "longpollid": "2"}]
+    asked, got = [], []
+
+    def gbt(method, *params, timeout=15):
+        asked.append(params[0].get("longpollid"))
+        if answers:
+            return answers.pop(0)
+        raise ConnectionRefusedError("node not answering")  # the long-poll then waits 5 s; the test ends first
+
+    async def update_template(clean=False, tpl=None, source=None, **kw):
+        got.append(tpl["previousblockhash"])
+        if len(got) == 1:
+            raise RuntimeError("node hiccup while building the job")
+    pool.rpc.call = gbt
+    pool.update_template = update_template
+    P.LONGPOLL_RETRY_S = 0.01
+    task = asyncio.get_running_loop().create_task(pool.longpoll_blocks())
+    for _ in range(300):
+        if (len(got) >= 2 and len(asked) >= 3) or task.done():
+            break
+        await asyncio.sleep(0.01)
+    alive = not task.done()
+    task.cancel()
+    try:
+        await task
+    except BaseException:
+        pass
+    P.LONGPOLL_RETRY_S = 5.0
+    check("a failed update after a long-poll answer doesn't end the long-poll: it asks again and goes on",
+          alive and got == ["aa" * 32, "bb" * 32] and asked[:3] == [None, None, "2"],
+          "(alive %s, updates %d, asked %s)" % (alive, len(got), asked[:3]))
+
+
+asyncio.run(longpoll_tests())
 print("timing: policy check of %d txs %.0f ms, two jobs %.0f ms" % (len(txs), t_eval, t_job))
 print("%d/%d passed" % (sum(results), len(results)))
 sys.exit(0 if all(results) else 1)

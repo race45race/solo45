@@ -140,6 +140,7 @@ SUBMIT_RETRY_S = 2.0  # first wait between tries while the node is down or still
 SUBMIT_RETRY_MAX_S = 15.0  # the wait grows up to this, so a long restart isn't a tight loop
 STALE_CHECK_AFTER_S = 30.0  # after this long, stop if the chain has moved past the block
 STOP_SUBMIT_S = 20.0  # once the pool is stopping, a block still retrying gets this long (stop() waits up to 25 s)
+LONGPOLL_RETRY_S = 5.0  # after a failed long-poll update, ask again this much later
 
 
 def node_warming_up(e):
@@ -1218,9 +1219,17 @@ class Pool:
                     lpid = None
                     await asyncio.sleep(5)
                 continue
-            lpid = tpl.get("longpollid")
-            if tpl["previousblockhash"] != self.tip:  # otherwise it only says the mempool changed
-                await self.update_template(clean=True, tpl=tpl, source="long-poll")
+            try:
+                lpid = tpl.get("longpollid")
+                if tpl["previousblockhash"] != self.tip:  # otherwise it only says the mempool changed
+                    await self.update_template(clean=True, tpl=tpl, source="long-poll")
+            except Exception as e:
+                # one failed update must not end the long-poll for good: nothing restarts this task (ZMQ and the
+                # block poll would still bring new work, but the poll would keep waiting for a long-poll that's gone)
+                self.longpoll_waiting = False
+                log.warning("block long-poll: %s", e)
+                lpid = None
+                await asyncio.sleep(LONGPOLL_RETRY_S)
 
     def stall_guard_s(self):
         return self.state["settings"].get("stall_guard_s", self.cfg["stall_guard_s"])
