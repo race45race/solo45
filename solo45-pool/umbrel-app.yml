@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-pool
 category: bitcoin
 name: Solo45
-version: "0.1.78"
+version: "0.1.79"
 tagline: Your own solo mining pool and live mining dashboard
 icon: https://raw.githubusercontent.com/race45race/solo45/main/src/static/icon-512.png
 description: >-
@@ -20,7 +20,7 @@ description: >-
 
   • Everything stays on your network: no accounts, no cloud services, no API keys.
 releaseNotes: >-
-  Small dashboard fix: the dashboard now cleanly refuses malformed or oversized change requests. The pool itself is unchanged. Your settings and miners carry over.
+  Safer found blocks: if your Bitcoin node is restarting, busy or still starting up, the pool now keeps sending a found block until the node takes it (it used to give up after six tries), sends it again after a pool restart, and stops only once the chain has moved past it. A block that loses the race to another block is shown as such, never as accepted. Your settings and miners carry over.
 
 developer: race45race
 website: https://github.com/race45race/solo45
