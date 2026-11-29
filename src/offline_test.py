@@ -922,12 +922,112 @@ async def release_0137_tests():
     pool.rpc.call = lambda method, *params, timeout=15: None
     n_before = len(pool.state["blocks"])
     try:
-        await pool.found_block(miner, job, b"\x00" * 80, b"", 1e15)
+        await pool.found_block(miner, job, b"\x22" * 80, b"", 1e15)  # a new block, so it is recorded on its own
         disk_ok = len(pool.state["blocks"]) == n_before + 1 and pool.state["blocks"][-1]["result"] is None
     except OSError:
         disk_ok = False
     check("a resent block the node already has counts as accepted; a failed disk write doesn't stop a block",
           dup_ok and dup_first and disk_ok, "(resent duplicate %s, first-try duplicate kept %s, disk %s)" % (dup_ok, dup_first, disk_ok))
+
+    # the old cap was six tries; a node that is down for minutes must still get the block
+    pool_r = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-retry-"))
+    pool_r.update_template = no_template
+    calls = []
+
+    def many(method, *params, timeout=15):
+        calls.append(method)
+        if len(calls) < 8:
+            raise ConnectionRefusedError("node not answering")
+        return None
+    pool_r.rpc.call = many
+    await pool_r.found_block(miner, job, b"\x00" * 80, b"", 1e15)
+    check("a found block keeps being sent after six failures while the node is down",
+          len(calls) == 8 and pool_r.state["blocks"][-1]["result"] is None, "(%d tries)" % len(calls))
+
+    # past this block's height, with no such hash on the node, it can no longer count
+    pool_s = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-stale-"))
+    pool_s.update_template = no_template
+    P.STALE_CHECK_AFTER_S = 0
+
+    def ahead(method, *params, timeout=15):
+        if method == "submitblock":
+            raise ConnectionRefusedError("node not answering")
+        if method == "getblockchaininfo":
+            return {"blocks": 900002}
+        if method == "getblock":
+            raise P.RPCError({"code": -5, "message": "Block not found"})
+        raise AssertionError(method)
+    pool_s.rpc.call = ahead
+    await pool_s.found_block(miner, job, b"\x00" * 80, b"", 1e15)
+    stale_ok = pool_s.state["blocks"][-1]["result"] == "stale"
+    tries = {"n": 0}
+
+    def racing(method, *params, timeout=15):
+        if method == "submitblock":
+            tries["n"] += 1
+            if tries["n"] < 3:
+                raise ConnectionRefusedError("node not answering")
+            return None
+        if method == "getblockchaininfo":
+            return {"blocks": 900000}  # still this block's height: it can still be the one
+        if method == "getblock":
+            raise P.RPCError({"code": -5, "message": "Block not found"})
+        raise AssertionError(method)
+    pool_s.rpc.call = racing
+    await pool_s.found_block(miner, job, b"\x11" * 80, b"", 1e15)
+    P.STALE_CHECK_AFTER_S = 30.0
+    check("a saved block stops once the chain is past it, and keeps going while that height is still open",
+          stale_ok and tries["n"] == 3 and pool_s.state["blocks"][-1]["result"] is None,
+          "(stale %s, same-height tries %s)" % (stale_ok, tries["n"]))
+
+    # stopping mid-retry leaves a pending line; the next start is what sends it
+    pool_k = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-stopblock-"))
+    pool_k.update_template = no_template
+    P.SUBMIT_RETRY_S = 5
+
+    async def stopper():
+        await asyncio.sleep(0.05)
+        pool_k.stopping = True
+    asyncio.get_running_loop().create_task(stopper())
+    await pool_k.found_block(miner, job, b"\x00" * 80, b"", 1e15)
+    P.SUBMIT_RETRY_S = 0.01
+    left = pool_k.pending_found_blocks()
+    pool_k.stopping = False
+    sent = []
+
+    def ok_submit(method, *params, timeout=15):
+        if method != "submitblock":
+            raise AssertionError(method)
+        sent.append(params[0])
+        return None
+    pool_k.rpc.call = ok_submit
+    await pool_k.replay_found_blocks()
+    check("stopping leaves a found block saved, and the next start sends it",
+          len(left) == 1 and left[0]["result"].startswith("error:") and sent == ["01" * 81]
+          and pool_k.state["blocks"][-1]["result"] is None, "(%s, sent %d)" % (left[0]["result"] if left else None, len(sent)))
+
+    pool_p = P.Pool(pool_cfg(), data_dir=tempfile.mkdtemp(prefix="solo45-replay-"))
+    pool_p.update_template = no_template
+    saved_blocks = [
+        {"hash": "aa" * 32, "hex": "aa", "result": None, "height": 1, "at": 1, "worker": "old"},
+        {"hash": "bb" * 32, "hex": "bb", "result": "sending", "height": 2, "at": 2, "worker": "BitaxeT"},
+        {"hash": "cc" * 32, "hex": "cc", "result": "error: down", "height": 3, "at": 3, "worker": "S21"},
+        {"hash": "dd" * 32, "hex": "dd", "result": "bad-cb-height", "height": 4, "at": 4, "worker": "nope"},
+        {"hash": "ee" * 32, "hex": "ee", "result": "stale", "height": 5, "at": 5, "worker": "old"},
+        {"hash": "bb" * 32, "hex": "bb", "result": "error: timeout", "height": 2, "at": 6, "worker": "BitaxeT"},
+    ]
+    with open(os.path.join(pool_p.data_dir, "blocks_found.jsonl"), "w") as f:
+        for entry in saved_blocks:
+            f.write(json.dumps(entry) + "\n")
+    sent.clear()
+    pool_p.rpc.call = ok_submit
+    await pool_p.replay_found_blocks()
+    again = []
+    pool_p.rpc.call = lambda method, *params, timeout=15: again.append(params[0])
+    await pool_p.replay_found_blocks()
+    check("a restart sends only saved blocks the node never accepted, once",
+          sent == ["cc", "bb"] and again == [] and {b["hash"]: b["result"] for b in pool_p.state["blocks"]} == {"cc" * 32: None, "bb" * 32: None},
+          "(sent %s, again %s)" % (sent, again))
     await asyncio.sleep(0.05)
 
 
