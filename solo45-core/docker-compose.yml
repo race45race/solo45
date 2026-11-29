@@ -7,7 +7,7 @@ services:
       APP_PORT: 8099
 
   pool:
-    image: ghcr.io/race45race/solo45-core:v0.0.34@sha256:a995fbf9f70e399e733448f2866fc1eb717694aadca03b6320fda0102667067d
+    image: ghcr.io/race45race/solo45-core:v0.0.35@sha256:cb9363528de4d30a0cd12b4a0a23be8897c232c64f2c445150942e3eead41b7d
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 30s  # the pool finishes sending a found block to the node before it stops

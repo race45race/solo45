@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-core
 category: bitcoin
 name: Solo45 Core
-version: "0.0.37"
+version: "0.0.38"
 tagline: A fast solo mining pool in Rust (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-core/main/docs/icon.svg
 description: >-
@@ -27,7 +27,7 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  Stratum V2 is gone: this pool speaks Stratum V1 only, on port 3346 as before, and is called Solo45 Core again. A miner that used the Stratum V2 port 34255 needs to point at port 3346. Mining, block checks, IPC templates and your settings are unchanged.
+  Safer found blocks: a block that was still being sent when the pool stopped now waits for your node after a restart instead of being left unsent, and a block that lost the race to another block is shown as such, never as accepted. Your settings and miners carry over.
 
 developer: race45race
 website: https://github.com/race45race/solo45-core
