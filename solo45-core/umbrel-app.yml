@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-core
 category: bitcoin
 name: Solo45 SV2
-version: "0.0.35"
+version: "0.0.36"
 tagline: A fast solo mining pool with Stratum V2, in Rust (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-core/main/docs/icon.svg
 description: >-
@@ -27,7 +27,7 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  With your node's IPC mining interface on, the empty first job for a new block is now built from what the node already announced over IPC, without asking the node for the block header: ready in a few milliseconds. Your settings and miners carry over.
+  Fixes from an outside code review: changes through the pool's status page now also need the app's token, a long coinbase tag can no longer stop the pool, the new-block signal reconnects if its connection dies silently, and signet, test chains and IPv6 node addresses work. Your settings and miners carry over.
 
 developer: race45race
 website: https://github.com/race45race/solo45-core
