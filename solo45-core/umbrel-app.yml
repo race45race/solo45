@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-core
 category: bitcoin
 name: Solo45 Core
-version: "0.0.41"
+version: "0.0.42"
 tagline: A fast solo mining pool in Rust (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-core/main/docs/icon.svg
 description: >-
@@ -27,7 +27,7 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  Ready for BIP-54 (Consensus Cleanup): Solo45 Core now asks your node for work the way a node with BIP-54 turned on requires, so it keeps working when a future Bitcoin Core activates it (Bitcoin Core 32.1 does not enforce BIP-54 and simply ignores this). Your blocks already use the BIP-54 coinbase. Also: no quick empty job for the last block of each 2016-block period (BIP-54's time rule), and after a new block the miners get the next block's work only once (no extra restart after your own block or a late block signal). Your settings and miners carry over.
+  Sturdier pool: if something ever goes wrong inside Solo45 Core while it is updating its shared data, the pool now keeps running instead of stopping. If a miner rolls version bits outside what it agreed to, the log says so once (its shares still count, the blocks stay valid). The pool's version number now matches the app's (0.0.42). No change to how your miners mine; your settings and miners carry over.
 
 developer: race45race
 website: https://github.com/race45race/solo45-core
