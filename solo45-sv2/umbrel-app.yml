@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-sv2
 category: bitcoin
 name: Solo45SV2
-version: "0.1.0"
+version: "0.1.1"
 tagline: A fast solo mining pool with Stratum V2 (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-sv2/main/docs/icon.svg
 description: >-
@@ -25,7 +25,14 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  First version: Solo45 Core 0.0.42 plus Stratum V2, as its own app.
+  If your node refuses a Stratum V2 test block twice in a row while the normal ones pass, the pool now closes its
+  Stratum V2 port for 30 minutes, so those miners go to their backup pools.
+
+
+  Stratum V2 clients that must choose their own transactions (job declaration) are turned away at once with the reason.
+
+
+  Also: the pool's settings file is readable only by the app, and corrected port numbers in the documentation.
 
 developer: race45race
 website: https://github.com/race45race/solo45-sv2
