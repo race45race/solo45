@@ -1,0 +1,71 @@
+manifestVersion: 1
+id: solo45-sv2
+category: bitcoin
+name: Solo45SV2
+version: "0.1.0"
+tagline: A fast solo mining pool with Stratum V2 (test version)
+icon: https://raw.githubusercontent.com/race45race/solo45-sv2/main/docs/icon.svg
+description: >-
+  ⚙️ Setup: open Solo45SV2 after installing and enter your payout address. Stratum V2 miners: use the pool URL and key shown under Stratum V2 on the Settings tab (port 34255). Stratum V1 miners: your Umbrel's IP address on port 3347, for example stratum+tcp://192.168.1.50:3347. Keep a backup pool set on every miner. Keep both ports on your home network: don't forward them to the internet.
+
+
+  Solo45SV2 is Solo45 Core with Stratum V2, as a separate app: it builds work from your own Bitcoin node and pays any block you find straight to your address, with no pool fee. It runs next to Solo45 and Solo45 Core on its own ports and keeps its own settings.
+
+
+  • Stratum V2: encrypted mining connections, and miners check this pool's own key. Standard channels (Braiins OS) and extended channels (Bitaxe, AxeOS 2.15+). Stratum V1 works next to it.
+
+  • Your node checks every job, also in the exact form Stratum V2 miners build it.
+
+  • Every Stratum V2 share is tested for a block before any share rule, and a block always goes to your node. It is saved first, then sent, and resent if the node is down or starting.
+
+  • New blocks by ZMQ or your node's IPC mining interface, with an empty job to your miners within milliseconds.
+
+  • Template policy, stall guard, and its own copy of the full Solo45 dashboard: every miner's temperature, fan, watts and tuning, best shares, block timing, luck, alerts, backup and restore.
+
+
+  This is a test version.
+releaseNotes: >-
+  First version: Solo45 Core 0.0.42 plus Stratum V2, as its own app.
+
+developer: race45race
+website: https://github.com/race45race/solo45-sv2
+dependencies:
+  - bitcoin
+repo: https://github.com/race45race/solo45-sv2
+support: https://github.com/race45race/solo45-sv2/issues
+
+port: 4547
+gallery: []
+path: ""
+
+defaultUsername: ""
+defaultPassword: ""
+
+widgets:
+  - id: "stats"
+    type: "four-stats"
+    refresh: "30s"
+    endpoint: "dashboard:8099/api/widget"
+    link: ""
+    example:
+      type: "four-stats"
+      link: ""
+      items:
+        - title: "Hashrate"
+          text: "230"
+          subtext: "TH/s"
+        - title: "Miners"
+          text: "12/12"
+          subtext: "online"
+        - title: "Best today"
+          text: "1.28"
+          subtext: "G"
+        - title: "Block odds"
+          text: "1/29K"
+          subtext: "per day"
+
+backupIgnore:
+  - data/pool.log*
+
+submitter: race45race
+submission: https://github.com/race45race/solo45-sv2
