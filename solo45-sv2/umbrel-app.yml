@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-sv2
 category: bitcoin
 name: Solo45SV2
-version: "0.1.2"
+version: "0.1.4"
 tagline: A fast solo mining pool with Stratum V2 (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-sv2/main/docs/icon.svg
 description: >-
@@ -25,13 +25,14 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  Two blocks found at the same moment can no longer mix up their entries in the pool's record of found blocks.
+  New on the Settings tab: the message written into your blocks (the coinbase signature), and for Stratum V1 miners the
+  extranonce1 and extranonce2 lengths and the version rolling mask, with a button back to the defaults.
 
 
-  The pool's own status page now says when the Stratum V2 port is closed, until when and why.
+  Your node checks a block with the new settings before anything changes, so a wrong value can't break your blocks.
 
 
-  Also: updated libraries, and a clear answer to requests that are too large.
+  Nothing changes until you save something there.
 
 developer: race45race
 website: https://github.com/race45race/solo45-sv2
