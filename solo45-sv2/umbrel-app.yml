@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-sv2
 category: bitcoin
 name: Solo45SV2
-version: "0.1.4"
+version: "0.1.5"
 tagline: A fast solo mining pool with Stratum V2 (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-sv2/main/docs/icon.svg
 description: >-
@@ -25,14 +25,20 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  New on the Settings tab: the message written into your blocks (the coinbase signature), and for Stratum V1 miners the
-  extranonce1 and extranonce2 lengths and the version rolling mask, with a button back to the defaults.
+  The Home tab's all-time best share is now your real record: the highest of every miner's record on the best-share card.
+  Before, it could show a smaller one, and the "New best share ever" alert only knew the shares found on this app.
 
 
-  Your node checks a block with the new settings before anything changes, so a wrong value can't break your blocks.
+  Holding a temperature on an Avalon (Nano 3S): the fan now moves in small steps near the target, so it settles instead
+  of going up and down all day.
 
 
-  Nothing changes until you save something there.
+  A shorter pool log: passed block checks and connection tests are summed up every 5 minutes. A failed check is still
+  logged in full. A check the node simply didn't answer, because it was restarting, is no longer logged as a refusal.
+
+
+  Hammer Thor miners: the pool's status page now shows their temperature, fan and watts, and the pool no longer fills
+  the Thor's log with "404 Not Found" lines. Mining itself is unchanged.
 
 developer: race45race
 website: https://github.com/race45race/solo45-sv2
