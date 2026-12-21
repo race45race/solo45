@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-sv2
 category: bitcoin
 name: Solo45SV2
-version: "0.1.6"
+version: "0.1.7"
 tagline: A fast solo mining pool with Stratum V2 (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-sv2/main/docs/icon.svg
 description: >-
@@ -25,12 +25,8 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  New: the dashboard and the pool's status page read the Braiins Forge Axe: hashrate, chip temperature, fan, watts,
-  clock and voltage, and whether it is on a backup pool. It is read from the miner's own open metrics page, so no login
-  is needed.
-
-
-  Fixed: "Today" and "All time" in Best share by miner count every miner on this pool, also one the dashboard can't read.
+  Fixed: if the Stratum V2 port is busy when the pool starts, the pool now keeps trying until it is free. Before,
+  Stratum V2 stayed off until the next restart. Stratum V1 works meanwhile, and the dashboard says why.
 
 
   Mining itself is unchanged.
