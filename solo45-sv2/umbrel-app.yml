@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-sv2
 category: bitcoin
 name: Solo45SV2
-version: "0.1.7"
+version: "0.1.8"
 tagline: A fast solo mining pool with Stratum V2 (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-sv2/main/docs/icon.svg
 description: >-
@@ -25,8 +25,9 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  Fixed: if the Stratum V2 port is busy when the pool starts, the pool now keeps trying until it is free. Before,
-  Stratum V2 stayed off until the next restart. Stratum V1 works meanwhile, and the dashboard says why.
+  New: a weekly report page (dashboard, Details tab: Weekly report). Each miner's average hashrate, time online, best
+  share, rejects, power, cost and restarts, the fleet's totals, and each day of the week. It fits a phone screen. A new
+  week starts Sunday at 9 AM, and the last 26 weeks are kept.
 
 
   Mining itself is unchanged.
