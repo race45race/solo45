@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-sv2
 category: bitcoin
 name: Solo45SV2
-version: "0.1.8"
+version: "0.1.9"
 tagline: A fast solo mining pool with Stratum V2 (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-sv2/main/docs/icon.svg
 description: >-
@@ -25,12 +25,18 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  New: a weekly report page (dashboard, Details tab: Weekly report). Each miner's average hashrate, time online, best
-  share, rejects, power, cost and restarts, the fleet's totals, and each day of the week. It fits a phone screen. A new
-  week starts Sunday at 9 AM, and the last 26 weeks are kept.
+  New on the Details tab: a live view of every share on its way to the pool. Bigger shares are brighter, a new block
+  sends a pulse from your node to every miner, and it can be switched off.
 
 
-  Mining itself is unchanged.
+  Open a miner to see its chip, regulator and fan over the last 24 hours or 7 days. The network card now shows the
+  network's hashrate, the last day's block time, and your odds after the coming difficulty change. The best-share
+  round shows how lucky each miner is. Bitaxes with the Solo45 firmware (tune23 or newer) report crashes and failed
+  starts.
+
+
+  Pool: a Stratum V2 block check that finishes before the Stratum V1 one now waits for it, and a share is checked
+  under both readings of its version bits when only one of them is a block.
 
 developer: race45race
 website: https://github.com/race45race/solo45-sv2
