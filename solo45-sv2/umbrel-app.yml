@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-sv2
 category: bitcoin
 name: Solo45SV2
-version: "0.1.10"
+version: "0.1.11"
 tagline: A fast solo mining pool with Stratum V2 (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-sv2/main/docs/icon.svg
 description: >-
@@ -25,14 +25,12 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  Pool: a Stratum V2 miner no longer gets the same work twice as a new job. That made miners start over and send
-  shares they had already sent, which showed up as a short burst of duplicate rejects.
+  Dashboard: miners with MARA firmware (for example on a MARA control board) show their watts, fan speeds and what each
+  hashboard does, so the fleet's power and cost include them. No login is needed for that.
 
 
-  Dashboard: miners with Braiins OS show their chip errors, in all and per board, with the number of weak chips and a
-  chart of the last 24 hours or 7 days. A miner whose fan stops turning gives a warning, and a phone alert if those are
-  on. The watts and voltage of Braiins OS miners come from their power supply again where it measures them (since
-  0.1.6 only Braiins' estimate was shown). The charts now fit the screen when a phone is turned.
+  A miner that got a new address, for example with another control board, no longer mixes its old entry into its
+  temperature chart. The pool itself is unchanged.
 
 developer: race45race
 website: https://github.com/race45race/solo45-sv2
