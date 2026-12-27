@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-sv2
 category: bitcoin
 name: Solo45SV2
-version: "0.1.13"
+version: "0.1.14"
 tagline: A fast solo mining pool with Stratum V2 (test version)
 icon: https://raw.githubusercontent.com/race45race/solo45-sv2/main/docs/icon.svg
 description: >-
@@ -25,9 +25,11 @@ description: >-
 
   This is a test version.
 releaseNotes: >-
-  Dashboard: Braiins OS mines a small part of the time for its own dev fee, and its best share counts those shares too.
-  Today's best now counts only the shares your pool got. A share over 1 G that went to Braiins shows apart on the Best
-  share by miner card, with an optional phone alert (Settings, Phone alerts).
+  Dashboard: reads miners that run ePIC's firmware (UMC OS), such as an Antminer S21: hashrate, temperature, fans, each
+  hashboard and shares. Their name shows without the MAC address the firmware can add to it.
+
+
+  A miner that doesn't tell its watts no longer makes the fleet's J/TH look better than it is.
 
 
   The pool itself is unchanged.
