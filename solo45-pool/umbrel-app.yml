@@ -2,7 +2,7 @@ manifestVersion: 1
 id: solo45-pool
 category: bitcoin
 name: Solo45
-version: "0.1.83"
+version: "0.1.84"
 tagline: Your own solo mining pool and live mining dashboard
 icon: https://raw.githubusercontent.com/race45race/solo45/main/src/static/icon-512.png
 description: >-
@@ -20,7 +20,7 @@ description: >-
 
   • Everything stays on your network: no accounts, no cloud services, no API keys.
 releaseNotes: >-
-  The mining pool code is back to the proven v0.1.38 version, exactly as it was before the November changes. The dashboard stays as it is. Your settings and miners carry over.
+  Dashboard: miners with MARA firmware now show their watts, fan speed, each hashboard and their real rejected shares, and the Braiins Forge Axe is read too. The mining pool itself is unchanged. Your settings and miners carry over.
 
 developer: race45race
 website: https://github.com/race45race/solo45
