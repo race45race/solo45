@@ -783,9 +783,52 @@ def hottest(stats, prefix):
     return max(vals) if vals else None
 
 
+def finite(v):
+    """A plain number from a miner's JSON, None for anything else."""
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+
+def fan_rpms(*speeds):
+    """The speed of each fan as a list (0 = not turning, or nothing plugged in there), None when none is reported."""
+    ok = [v if isinstance(v, (int, float)) and not isinstance(v, bool) else None for v in speeds]
+    return [v or 0 for v in ok] if any(v is not None for v in ok) else None
+
+
+def mara_web(ip):
+    """What MARA firmware tells only on its web pages, which need no login for reading: the watts, the fans and each
+    hashboard. A page that can't be read, or looks different, just leaves its values out."""
+    out = {"power": None, "power_source": None, "fan": None, "fan_rpms": None, "boards": None}
+    try:
+        brief = http_json("http://%s/kaonsu/v1/brief" % ip, timeout=2)
+        watts = finite(brief.get("power_consumption_estimated"))
+        if watts and watts > 0:
+            out["power"] = watts
+            out["power_source"] = "psu" if str(brief.get("power_source")).upper() == "PSU" else "estimate"
+    except Exception:
+        return out  # older firmware or no answer: don't wait for the other two
+    try:
+        fans = http_json("http://%s/kaonsu/v1/fans" % ip, timeout=2)
+        out["fan"] = finite(fans.get("percent"))
+        out["fan_rpms"] = fan_rpms(*(f.get("current_speed") for f in fans["fans"]))
+    except Exception:
+        pass
+    try:
+        boards = []
+        for b in http_json("http://%s/kaonsu/v1/hashboards" % ip, timeout=2)["hashboards"]:
+            ghs = finite(b.get("hashrate_realtime_10m"))
+            boards.append({"n": str(b.get("index")), "ths": ghs / 1000 if ghs is not None else None,
+                           "mhz": finite(b.get("frequency_average")), "power": finite(b.get("power_consumption_estimated")),
+                           "errors": finite(b.get("hardware_error_count")), "chips": finite(b.get("asic_num")),
+                           "chips_ideal": finite(b.get("asic_num_ideal"))})
+        out["boards"] = boards or None
+    except Exception:
+        pass
+    return out
+
+
 def poll_mara(ip):
-    """MARA firmware (MaraFW, e.g. on a MARA control board): CGMiner-style API with hashrates in GH/s
-    and no power reading. Read-only, like the others."""
+    """MARA firmware (MaraFW, e.g. on a MARA control board): CGMiner-style API with hashrates in GH/s; the watts,
+    fans and hashboards come from its web pages. Read-only, like the others."""
     summary = cgminer(ip, "summary")
     if "kaonsu" not in str((summary.get("STATUS") or [{}])[0].get("Description", "")):
         raise ValueError("not MARA firmware")
@@ -800,6 +843,8 @@ def poll_mara(ip):
         hp = active.get("URL", "").replace("stratum+tcp://", "").rsplit(":", 1)
         host, port = hp[0], (hp[1] if len(hp) > 1 else "")
         user = active.get("User", "")
+    web = mara_web(ip)
+    rejected = [p["Rejected"] for p in pools if isinstance(p.get("Rejected"), int)]
     return {
         "kind": "mara",
         "name": user.split(".", 1)[1] if "." in user else ip,
@@ -810,12 +855,16 @@ def poll_mara(ip):
         "expected_ths": None,
         "temp": hottest(st, "temp_chip"),
         "temp2": hottest(st, "temp_pcb"),
-        "power": None,  # MARA's API doesn't report it (only its web page does)
-        "fan": None,
+        "power": web["power"],
+        "power_source": web["power_source"],
+        "fan": web["fan"],
+        "fan_rpms": web["fan_rpms"],
+        "boards": web["boards"],
         "best": as_num(summ.get("Best Share")),
         "best_session": None,
         "accepted": summ.get("Accepted"),
-        "rejected": summ.get("Rejected"),
+        # the summary's "Rejected" also counts the chips' own errors; the pool list has what the pools really refused
+        "rejected": sum(rejected) if rejected else summ.get("Rejected"),
         "hw_errors": summ.get("Hardware Errors"),
         "height": None,
         "uptime": summ.get("Elapsed"),
@@ -1178,8 +1227,96 @@ def poll_thor(ip):
     }
 
 
+FORGE_PORT = 8081  # a Braiins Forge's metrics page: plain text, no login (its web page and API on port 80 need one)
+BM1370_CORES = 2040
+forge_cache = {}  # ip -> recent hashrate samples, shares sent per pool at the last poll, and the pool in use
+
+
+def parse_metrics(text):
+    """Prometheus text ("name{label="x"} value time") -> [(name, labels, value)]."""
+    out = []
+    for m in re.finditer(r"^([a-z_]+)(?:\{([^}]*)\})? (-?[0-9.]+)(?: \d+)?$", text, re.M):
+        try:
+            out.append((m.group(1), dict(re.findall(r'(\w+)="([^"]*)"', m.group(2) or "")), float(m.group(3))))
+        except ValueError:
+            pass
+    return out
+
+
+def poll_forge(ip):
+    """Braiins Forge Axe (4 x BM1370, wired): its open metrics page, read-only, no login. The page has no worker
+    name and no pool address, so those come from this pool's own list of connected miners."""
+    rows = parse_metrics(http_text("http://%s:%d/metrics" % (ip, FORGE_PORT)))
+
+    def vals(name, **labels):
+        return [v for n, l, v in rows if n == name and all(l.get(k) == x for k, x in labels.items())]
+
+    def one(name, **labels):
+        return next(iter(vals(name, **labels)), None)
+
+    # Braiins OS has a page like this too, and it answers before the rest of a restarting miner does: only the Forge
+    # gives its miner_state as one row per state
+    if one("chips_expected") is None or not any(n == "miner_state" and "state" in l for n, l, v in rows):
+        raise ValueError("not a Braiins Forge")
+    t = time.time()
+    c = forge_cache.setdefault(ip, {"samples": collections.deque(maxlen=200), "sent": {}, "active": None})
+    hr = sum(vals("hashrate_hps")) / 1e12
+    c["samples"].append((t, hr))
+
+    def avg(seconds):
+        xs = [h for at, h in c["samples"] if t - at <= seconds]
+        return sum(xs) / len(xs)
+
+    # the pool in use is the one whose shares go up (at first: the one with the most)
+    sent = {l["pool"]: v for n, l, v in rows if n == "pool_submits" and l.get("type") == "accepted" and "pool" in l}
+    grew = [p for p, v in sent.items() if c["sent"] and v > c["sent"].get(p, 0)]
+    if grew:
+        c["active"] = max(grew, key=lambda p: sent[p] - c["sent"].get(p, 0))
+    elif c["active"] is None and any(sent.values()):
+        c["active"] = max(sent, key=sent.get)
+    c["sent"] = sent
+    with lock:
+        w = next((x for x in S["solo45"].get("workers") or [] if x.get("ip") == ip), None)
+        name = (w or {}).get("name") or (S["miners"].get(ip) or {}).get("name") or ip
+    freq, chips = one("frequency_hertz"), one("chips_expected")
+    chip_temps = [v for v in vals("chip_temperature_celsius") if -40 < v < 150]
+    app = next((l for n, l, v in rows if n == "application_version_details"), {})
+    built, release = app.get("built") or "", app.get("release") or ""
+    # newer firmware (after v20261130) calls the power from the wall "wall" instead of "input"
+    watts = next((w for w in (one("psu_power_watts", type=x) for x in ("wall", "input")) if w is not None), None)
+    mv = one("psu_voltage_volts", type="psu")
+    return {
+        "kind": "forge",
+        "name": name,
+        "model": "Braiins Forge Axe" if chips == 4 else "Braiins Forge",
+        "ths_now": hr,
+        "ths": avg(60),
+        "ths_long": avg(600),
+        "expected_ths": chips * BM1370_CORES * freq / 1e12 if freq else None,
+        "temp": max(chip_temps) if chip_temps else None,
+        "temp2": one("psu_temperature_celsius"),
+        "power": watts,
+        "fan": one("fan_speed_control"),
+        "fan_rpm": max(vals("fan_rpm"), default=None),
+        "fan_rpms": fan_rpms(*vals("fan_rpm")),
+        "best": (w or {}).get("best_ever") or (w or {}).get("best") or None,
+        "best_session": None,
+        "accepted": int(sum(sent.values())),
+        "rejected": int(sum(vals("pool_submits", type="rejected"))),
+        "hw_errors": None,
+        "height": None,
+        "uptime": one("uptime_seconds"),
+        "pool": APP_NAME if w else "Pool %d" % (int(c["active"]) + 1) if c["active"] else "?",
+        "on_fallback": c["active"] not in (None, "0"),
+        "version": "v20" + built[:6] if len(built) >= 6 else release[:40] or None,
+        "asic": "BM1370",
+        "frequency": freq / 1e6 if freq else None,
+        "core_mv": mv * 1000 if mv else None,
+    }
+
+
 POLLERS = {"bitaxe": poll_bitaxe, "mara": poll_mara, "bitmain": poll_bitmain, "avalon": poll_avalon,
-           "braiins": poll_braiins, "thor": poll_thor}  # MARA, stock Bitmain and Avalon before Braiins: their APIs look alike
+           "braiins": poll_braiins, "thor": poll_thor, "forge": poll_forge}  # MARA, stock Bitmain and Avalon before Braiins: their APIs look alike
 
 
 def unreachable(e):
@@ -1261,6 +1398,9 @@ def track_daily_best(ip, result, t):
     dt = min(t - last_polled.get(ip, t), 15)  # a gap (miner offline, dashboard restart) counts as 15 s at most
     d["hashes"] += (result.get("ths") or 0) * 1e12 * dt
     last_polled[ip] = t
+    if result.get("kind") == "forge":  # its best comes from this pool, not from the miner: the share feed has those shares
+        session_best.pop(ip, None)
+        return
     best = result.get("best_session") if result.get("kind") in ("bitaxe", "thor") else result.get("best")
     if best is None:
         return
@@ -1757,7 +1897,7 @@ def miner_status(m, tip):
     if m.get("dead_domains") and m.get("domains"):
         return "warn", "%d of %d chip domains stopped" % (m["dead_domains"], len(m["domains"]))
     if m.get("temp") and ((m["kind"] in ("bitaxe", "thor") and m["temp"] >= 70) or
-                          (m["kind"] in ("braiins", "mara", "bitmain") and m["temp"] >= 85) or
+                          (m["kind"] in ("braiins", "mara", "bitmain", "forge") and m["temp"] >= 85) or
                           (m["kind"] == "avalon" and (m["temp"] >= (m.get("temp_target") or 90) + 5 or
                                                       (m.get("temp_max") or 0) >= 105))):
         return "warn", "Running hot"

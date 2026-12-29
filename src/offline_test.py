@@ -347,6 +347,91 @@ check("Hammer Thor X1 is read like a Bitaxe", _t["kind"] == "thor" and _t["name"
       and _t["model"] == "Hammer Thor X1" and abs(_t["ths"] - 3.08) < 1e-9 and _t["temp"] == 52.2
       and _t["temp2"] == 74.5 and _t["power"] == 33.0 and _t["core_mv"] == 1010 and _t["hw_errors"] == 7
       and _t["uptime"] >= 600 and server.kind_cache.get("10.9.9.9") == "thor", str({k: _t.get(k) for k in ("kind", "name", "model", "ths", "temp")}))
+# v0.1.84 (from Solo45SV2): a Braiins Forge Axe, from a real reading of its open metrics page
+FORGE = """metrics_dropped 0
+chips_expected 4
+fan_speed_control 20 1797875367744
+fan_rpm{fan="a"} 755 1797875367744
+fan_rpm{fan="b"} 0 1797875367744
+pcb_temperature_celsius{hashboard="0",id="0x48"} 37.875 1797875367734
+psu_temperature_celsius 31.312 1797875367740
+uptime_seconds 499
+psu_power_watts{type="input"} 78.125 1797875368006
+psu_power_watts{type="output"} 65.500 1797875368006
+psu_voltage_volts{type="psu"} 1.150 1797875368006
+frequency_hertz{hashboard="0"} 600000000 1797875367859
+hashrate_hps{hashboard="0"} 4749595028434 1797875367859
+miner_state{state="running"} 1 1797875367859
+application_version_details{built="261130134528",commit="4432f6bbb065"} 1
+pool_submits{pool="0",type="accepted"} 32 1797875366638
+pool_submits{pool="0",type="rejected"} 1 1797875366639
+pool_submits{pool="1",type="accepted"} 0 1797875366183
+pool_submits{pool="1",type="rejected"} 0 1797875366184
+chip_temperature_celsius{chip_addr="0",hashboard="0"} 67.500 1797875367739
+chip_temperature_celsius{chip_addr="1",hashboard="0"} 72.312 1797875367740
+psu_set_voltage_volts 1.150 1797875368006
+"""
+_forge_text = [FORGE]
+_real_text = server.http_text
+server.http_text = lambda url, timeout=3: _forge_text[0] if url == "http://10.9.9.8:8081/metrics" else (_ for _ in ()).throw(ConnectionRefusedError())
+server.http_json, server.cgminer = (lambda *a, **k: (_ for _ in ()).throw(urllib.error.HTTPError("u", 404, "Not Found", None, None))), _no_cgminer
+_workers = server.S["solo45"].get("workers")
+server.S["solo45"]["workers"] = [{"name": "ForgeAxe", "ip": "10.9.9.8", "best_ever": 1.4e6}]
+_f = server.poll_one("10.9.9.8")
+check("Braiins Forge Axe: read from its open metrics page, named by this pool", _f["kind"] == "forge" and _f["name"] == "ForgeAxe"
+      and _f["model"] == "Braiins Forge Axe" and abs(_f["ths"] - 4.7496) < 1e-3 and _f["temp"] == 72.312 and _f["power"] == 78.125
+      and _f["fan"] == 20 and _f["core_mv"] == 1150 and _f["frequency"] == 600 and abs(_f["expected_ths"] - 4.896) < 1e-9
+      and (_f["accepted"], _f["rejected"]) == (32, 1) and _f["version"] == "v20261130" and _f["pool"] == server.APP_NAME
+      and _f["on_fallback"] is False and _f["best"] == 1.4e6, str(_f))
+_forge_text[0] = FORGE.replace('{pool="1",type="accepted"} 0', '{pool="1",type="accepted"} 3')
+server.S["solo45"]["workers"] = []
+server.S["miners"]["10.9.9.8"] = {"name": "ForgeAxe"}
+_f = server.poll_one("10.9.9.8")
+check("... on its backup pool: says so, and keeps its name", _f["on_fallback"] is True and _f["pool"] == "Pool 2" and _f["name"] == "ForgeAxe", str(_f))
+_f = server.poll_one("10.9.9.8")
+check("... and still so while no new share comes", _f["on_fallback"] is True)
+del server.S["miners"]["10.9.9.8"]
+_forge_text[0] = FORGE.replace('type="input"', 'type="wall"').replace('type="output"', 'type="rail"').replace('built="261130134528",', 'release="v1.2.0",')
+_f = server.poll_one("10.9.9.8")
+check("... newer firmware's names for the power and the version", _f["power"] == 78.125 and _f["version"] == "v1.2.0", str(_f))
+_forge_text[0] = "go_goroutines 12\nchips 3\n"
+try:
+    server.poll_forge("10.9.9.8")
+    _r = False
+except ValueError:
+    _r = True
+check("... another program's metrics page isn't taken for a Forge", _r)
+# a restarting Braiins OS miner, whose metrics page answers before its API (from a real reading, shortened)
+BOS_PAGE = """application_version_details{toolchain="unknown",version_full="bosminer-plus-tuner 0.9.0-15edd583"} 1 1798312989631
+chips_expected 77 1798312989631
+chips_discovered 77 1798312989631
+miner_state 5 1798312989631
+fan_speed_control 25 1798312989631
+chip_temperature_celsius{hashboard="1",id="0x48",location="Inlet",source="approximated(pcb_sensor)"} 43.5 1798312989631
+psu_temperature_celsius{id="0"} 31.4 1798312989631
+"""
+_keep = (server.http_text, server.http_json, server.cgminer)
+server.http_text = lambda url, timeout=3: BOS_PAGE if url == "http://10.9.9.7:8081/metrics" else (_ for _ in ()).throw(ConnectionRefusedError())
+server.http_json = server.cgminer = _no_cgminer
+_fr = {}
+for _k in ("braiins", None):
+    server.kind_cache.pop("10.9.9.7", None)
+    if _k:
+        server.kind_cache["10.9.9.7"] = _k
+    try:
+        _fr[_k] = server.poll_one("10.9.9.7")
+    except Exception as e:
+        _fr[_k] = (type(e).__name__, server.kind_cache.get("10.9.9.7"))
+server.http_text, server.http_json, server.cgminer = _keep
+server.kind_cache.pop("10.9.9.7", None)
+check("a restarting Braiins OS miner's metrics page isn't taken for a Forge, and it stays a Braiins miner",
+      _fr == {"braiins": ("ValueError", "braiins"), None: ("ValueError", None)}, str(_fr))
+if _workers is None:
+    server.S["solo45"].pop("workers", None)
+else:
+    server.S["solo45"]["workers"] = _workers
+server.kind_cache.pop("10.9.9.8", None)
+server.http_text, server.http_json, server.cgminer = _real_text, _real_http, _real_cgminer
 check("an offline miner isn't asked in every miner language",
       server.unreachable(urllib.error.URLError(TimeoutError())) and not server.unreachable(urllib.error.HTTPError("u", 404, "x", None, None)))
 _mara = {
@@ -369,11 +454,61 @@ try:
     server.poll_mara("10.9.9.11")
 except ValueError:
     _not_mara = True
+_mara_web = {
+    "brief": {"power_consumption_estimated": 2490, "power_source": "PSU", "hashrate_unit": "GH/s"},
+    "fans": {"percent": 31, "fans": [{"current_speed": 2760, "max_speed": 6809}, {"current_speed": 0, "max_speed": 6832}]},
+    "hashboards": {"hashboards": [{"index": 0, "asic_num": 108, "asic_num_ideal": 108, "frequency_average": 310.79, "hashrate_realtime_10m": 42730.7,
+                                   "power_consumption_estimated": 829.75, "hardware_error_count": 0},
+                                  {"index": 1, "asic_num": 107, "asic_num_ideal": 108, "frequency_average": None, "hashrate_realtime_10m": "x",
+                                   "power_consumption_estimated": True, "hardware_error_count": 1}]},
+}
+_asked = []
+
+
+def _mara_http(url, timeout=3, headers=None):
+    if "/kaonsu/v1/" not in url:
+        return _fake_http(url)
+    _asked.append(url.rsplit("/", 1)[1])
+    page = _mara_web[_asked[-1]]
+    if isinstance(page, Exception):
+        raise page
+    return page
+
+
+server.http_json = _mara_http
+_mw = server.poll_mara("10.9.9.10")
+_mara_web["brief"]["power_source"] = "Estimated"
+_mw_est = server.poll_mara("10.9.9.10")
+_mara_web["fans"] = {"fans": "?"}
+_mara_web["hashboards"] = ["?"]
+_mw_odd = server.poll_mara("10.9.9.10")
+_mara_web["brief"] = TimeoutError()
+_asked.clear()
+_mw_off = server.poll_mara("10.9.9.10")
+_asked_off = list(_asked)
+_mara_web["brief"] = {"power_consumption_estimated": 0, "power_source": "PSU"}
+_mw_zero = server.poll_mara("10.9.9.10")
+_rj = [server.poll_mara("10.9.9.10")["rejected"]]
+_mara["summary"]["SUMMARY"][0]["Rejected"] = 5  # its chips' own errors
+for _p, _n in zip(_mara["pools"]["POOLS"], (0, 2)):
+    _p["Rejected"] = _n
+_rj.append(server.poll_mara("10.9.9.10")["rejected"])
+_rj.append(_mara["pools"]["POOLS"].pop()["Rejected"])
+_rj.append(server.poll_mara("10.9.9.10")["rejected"])
 server.http_json, server.cgminer = _real_http, _real_cgminer
 check("MARA firmware is read in TH/s with its name, pool and temperatures", _m["kind"] == "mara" and _m["name"] == "S19KPro"
       and abs(_m["ths"] - 100.0555) < 1e-6 and abs(_m["ths_long"] - 100.0775) < 1e-6 and _m["temp"] == 58 and _m["temp2"] == 53
       and _m["pool"] == "Solo45" and _m["on_fallback"] is False and _m["power"] is None and _not_mara,
       str({k: _m.get(k) for k in ("kind", "name", "ths", "temp", "temp2", "pool")}))
+check("MARA firmware: rejected shares are what the pools refused, not the chips' own errors", _rj == [0, 2, 2, 0], str(_rj))
+check("MARA firmware's web pages give the watts, the fans and each hashboard", _mw["power"] == 2490 and _mw["power_source"] == "psu"
+      and _mw_est["power_source"] == "estimate" and _mw["fan"] == 31 and _mw["fan_rpms"] == [2760, 0] and _mw["ths"] == _m["ths"]
+      and _mw["boards"][0] == {"n": "0", "ths": 42.7307, "mhz": 310.79, "power": 829.75, "errors": 0, "chips": 108, "chips_ideal": 108}
+      and _mw["boards"][1] == {"n": "1", "ths": None, "mhz": None, "power": None, "errors": 1, "chips": 107, "chips_ideal": 108},
+      str({k: _mw.get(k) for k in ("power", "power_source", "fan", "fan_rpms", "boards")}))
+check("a MARA miner is still read when its web pages don't answer or look different", _mw_odd["power"] == 2490 and _mw_odd["fan_rpms"] is None
+      and _mw_odd["boards"] is None and _mw_off["power"] is None and _mw_off["ths"] == _m["ths"] and _asked_off == ["brief"]
+      and _mw_zero["power"] is None and _mw_zero["power_source"] is None, str((_mw_odd["boards"], _mw_off["power"], _asked_off)))
 _s17 = {
     "version": {"VERSION": [{"BMMiner": "1.0.0", "API": "3.1", "Miner": "19.10.1.3", "Type": "Antminer S17 Pro"}]},
     "summary": {"STATUS": [{"Description": "cgminer 1.0.0"}],
